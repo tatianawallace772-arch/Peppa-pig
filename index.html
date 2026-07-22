@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Peppa Pig — Muddy Puddles!</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="game" width="900" height="600"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-item">⭐ <span id="score">0</span></div>
+      <div class="hud-item">⏱️ <span id="time">60</span></div>
+      <div class="hud-item">🏆 <span id="best">0</span></div>
+    </div>
+
+    <!-- Sound toggle -->
+    <button id="sound-toggle" title="Toggle sound">🔊</button>
+
+    <!-- Start screen -->
+    <div id="start-screen" class="overlay">
+      <h1>Muddy Puddles!</h1>
+      <p class="tagline">Help Peppa jump in every muddy puddle!</p>
+      <p class="how">Tap or click a puddle to make Peppa splash.<br />The more splashes, the higher your score!</p>
+      <button id="start-btn" class="big-btn">▶ Play</button>
+    </div>
+
+    <!-- Game over screen -->
+    <div id="over-screen" class="overlay hidden">
+      <h1>Time's Up!</h1>
+      <p class="final">You made <span id="final-score">0</span> splashes! 🐷</p>
+      <p id="best-msg" class="how"></p>
+      <button id="again-btn" class="big-btn">↻ Play Again</button>
+    </div>
+  </div>
+
+  <audio id="theme" src="assets/theme_music.mp3" loop preload="auto"></audio>
+
+  <script src="game.js"></script>
+</body>
+</html>
