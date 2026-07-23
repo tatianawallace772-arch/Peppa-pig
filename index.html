@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Peppa Pig — Muddy Puddles!</title>
+  <title>Peppa Pig — America Simulator</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -20,20 +20,37 @@
     <!-- Sound toggle -->
     <button id="sound-toggle" title="Toggle sound">🔊</button>
 
-    <!-- Start screen -->
-    <div id="start-screen" class="overlay">
-      <h1>Muddy Puddles!</h1>
-      <p class="tagline">Help Peppa jump in every muddy puddle!</p>
-      <p class="how">Tap or click a puddle to make Peppa splash.<br />The more splashes, the higher your score!</p>
+    <!-- Back to menu button -->
+    <button id="back-btn" class="back-btn hidden">← Menu</button>
+
+    <!-- Main menu screen -->
+    <div id="menu-screen" class="overlay">
+      <h1>🇺🇸 Peppa's America! 🐷</h1>
+      <p class="tagline">Visit American locations with Peppa!</p>
+      <div class="scene-buttons">
+        <button class="scene-btn" data-scene="park">🏞️ Park</button>
+        <button class="scene-btn" data-scene="beach">🏖️ Beach</button>
+        <button class="scene-btn" data-scene="statue">🗽 Statue of Liberty</button>
+        <button class="scene-btn" data-scene="times">🌆 Times Square</button>
+      </div>
+    </div>
+
+    <!-- Start screen (per scene) -->
+    <div id="start-screen" class="overlay hidden">
+      <h1 id="scene-title">Park</h1>
+      <p id="scene-desc" class="tagline">Let's have fun!</p>
       <button id="start-btn" class="big-btn">▶ Play</button>
     </div>
 
     <!-- Game over screen -->
     <div id="over-screen" class="overlay hidden">
       <h1>Time's Up!</h1>
-      <p class="final">You made <span id="final-score">0</span> splashes! 🐷</p>
+      <p class="final">You earned <span id="final-score">0</span> points! 🐷</p>
       <p id="best-msg" class="how"></p>
-      <button id="again-btn" class="big-btn">↻ Play Again</button>
+      <div class="button-row">
+        <button id="again-btn" class="big-btn">↻ Play Again</button>
+        <button id="menu-btn" class="big-btn">← Menu</button>
+      </div>
     </div>
   </div>
 
