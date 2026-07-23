@@ -72,8 +72,29 @@ canvas {
   cursor: pointer;
   box-shadow: 0 3px 0 rgba(0, 0, 0, 0.12);
   transition: transform 0.1s;
+  z-index: 100;
 }
 #sound-toggle:active { transform: scale(0.9); }
+
+/* Back button */
+#back-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--pink-dark);
+  border: 2px solid #fff;
+  border-radius: 20px;
+  padding: 8px 16px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.2);
+  z-index: 100;
+}
+#back-btn:active { transform: translateY(2px); }
+#back-btn.hidden { display: none !important; }
 
 /* Overlays */
 .overlay {
@@ -132,6 +153,43 @@ canvas {
 .big-btn:active {
   transform: translateY(4px);
   box-shadow: 0 2px 0 #a3160f, 0 6px 12px rgba(0, 0, 0, 0.3);
+}
+
+.scene-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+  max-width: 600px;
+  width: 100%;
+}
+
+.scene-btn {
+  font-family: inherit;
+  font-size: clamp(16px, 3.5vw, 22px);
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #ff6b6b, #ff8787);
+  border: 3px solid #fff;
+  border-radius: 18px;
+  padding: 16px 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #d63031, 0 8px 15px rgba(0, 0, 0, 0.2);
+  transition: transform 0.08s, background 0.2s;
+}
+.scene-btn:hover {
+  background: linear-gradient(135deg, #ff5252, #ff6b6b);
+}
+.scene-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #d63031, 0 4px 10px rgba(0, 0, 0, 0.2);
+}
+
+.button-row {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
 }
 
 .hidden { display: none !important; }
