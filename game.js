@@ -1,7 +1,11 @@
-/* Peppa Pig — Muddy Puddles!
- * A cheerful click/tap game. Help Peppa splash in every muddy puddle.
- * Theme music is the provided mp3; splash / jump / cheer sounds are
- * synthesised with the Web Audio API so no extra assets are needed.
+/* Peppa Pig — Golden Boots Splash!
+ * A cheerful click/tap game. Pick Peppa or one of her friends and splash in
+ * every muddy puddle you can find. Land in a sparkly golden puddle to win
+ * golden wellington boots — they double your splash score for a few seconds!
+ *
+ * Theme music is the provided mp3; splash / jump / cheer / chime / voice
+ * sounds and the main-menu jingle are synthesised with the Web Audio API,
+ * so no extra sound assets are needed.
  */
 
 (() => {
@@ -19,21 +23,43 @@
   const scoreEl = document.getElementById("score");
   const timeEl = document.getElementById("time");
   const bestEl = document.getElementById("best");
+  const goldenBadge = document.getElementById("golden-badge");
+  const goldenTimeEl = document.getElementById("golden-time");
   const startScreen = document.getElementById("start-screen");
   const overScreen = document.getElementById("over-screen");
   const finalScoreEl = document.getElementById("final-score");
+  const finalEmojiEl = document.getElementById("final-emoji");
   const bestMsgEl = document.getElementById("best-msg");
   const startBtn = document.getElementById("start-btn");
   const againBtn = document.getElementById("again-btn");
   const soundToggle = document.getElementById("sound-toggle");
   const theme = document.getElementById("theme");
+  const charSelectEl = document.getElementById("character-select");
 
   // ---- Game constants --------------------------------------------------
   const GAME_SECONDS = 60;
   const MAX_PUDDLES = 4;
-  const PUDDLE_LIFETIME = 3.2;     // seconds a puddle stays before fading
-  const SPAWN_EVERY_START = 1.1;   // seconds between spawns at start
-  const SPAWN_EVERY_MIN = 0.55;    // fastest spawn rate
+  const PUDDLE_LIFETIME = 3.2;        // seconds a mud puddle stays before fading
+  const PUDDLE_LIFETIME_GOLDEN = 4.5; // golden puddles linger a little longer
+  const GOLDEN_CHANCE = 0.28;         // chance a new puddle is a golden one
+  const GOLDEN_BOOTS_SECONDS = 6;     // how long golden boots double your score
+  const SPAWN_EVERY_START = 1.1;      // seconds between spawns at start
+  const SPAWN_EVERY_MIN = 0.55;       // fastest spawn rate
+
+  // ---- Characters — Peppa and her friends -------------------------------
+  const CHARACTERS = [
+    { id: "peppa", name: "Peppa", emoji: "🐷", skin: "#f6a6c9", line: "#e06aa0", cheek: "#f26fae", outfit: "#e2231a", outfitLine: "#a3160f", earStyle: "pig", scale: 1, voiceBase: 520 },
+    { id: "george", name: "George", emoji: "🐷", skin: "#f8b6d3", line: "#dd80ab", cheek: "#f597c0", outfit: "#3aa0dc", outfitLine: "#1f6fa8", earStyle: "pig", scale: 0.8, voiceBase: 700 },
+    { id: "suzy", name: "Suzy Sheep", emoji: "🐑", skin: "#fbfbfb", line: "#cfcfcf", cheek: "#ffc2d6", outfit: "#9b6fd1", outfitLine: "#6a45a0", earStyle: "wool", scale: 1, voiceBase: 480 },
+    { id: "danny", name: "Danny Dog", emoji: "🐶", skin: "#a9c1cf", line: "#7893a2", cheek: "#ffc2c2", outfit: "#f5a623", outfitLine: "#c97e10", earStyle: "floppy", scale: 1.05, voiceBase: 360 },
+    { id: "pedro", name: "Pedro Pony", emoji: "🐴", skin: "#f3c98a", line: "#cf9f57", cheek: "#f4a4a0", outfit: "#6ab150", outfitLine: "#4a8235", earStyle: "mane", maneColor: "#c97e10", scale: 1.05, voiceBase: 430 },
+  ];
+
+  let selectedCharId = localStorage.getItem("peppa_char") || "peppa";
+  if (!CHARACTERS.some((c) => c.id === selectedCharId)) selectedCharId = "peppa";
+  function currentChar() {
+    return CHARACTERS.find((c) => c.id === selectedCharId) || CHARACTERS[0];
+  }
 
   // ---- State -----------------------------------------------------------
   let state = "start"; // start | playing | over
@@ -42,6 +68,7 @@
   let best = Number(localStorage.getItem("peppa_best") || 0);
   let puddles = [];
   let splashes = [];
+  let popups = [];
   let clouds = [];
   let spawnTimer = 0;
   let lastTs = 0;
@@ -49,8 +76,8 @@
 
   bestEl.textContent = best;
 
-  // ---- Peppa -----------------------------------------------------------
-  const peppa = {
+  // ---- Hero (the character currently being played) ----------------------
+  const hero = {
     x: W / 2,
     y: GROUND_Y,
     targetX: W / 2,
@@ -58,10 +85,25 @@
     jumping: false,
     facing: 1,
     squash: 0,
-    happy: 0, // timer for happy bounce
+    happy: 0,          // timer for happy bounce
+    goldenActive: false,
+    goldenTimer: 0,
+    sparklePhase: 0,
   };
 
-  // ---- Audio (Web Audio synth for effects) -----------------------------
+  // ---- Colour helper -----------------------------------------------------
+  function shade(hex, percent) {
+    const num = parseInt(hex.slice(1), 16);
+    let r = (num >> 16) + Math.round(255 * percent);
+    let g = ((num >> 8) & 0xff) + Math.round(255 * percent);
+    let b = (num & 0xff) + Math.round(255 * percent);
+    r = Math.min(255, Math.max(0, r));
+    g = Math.min(255, Math.max(0, g));
+    b = Math.min(255, Math.max(0, b));
+    return "#" + (0x1000000 + r * 0x10000 + g * 0x100 + b).toString(16).slice(1);
+  }
+
+  // ---- Audio (Web Audio synth for effects & menu music) ------------------
   let actx = null;
   function audio() {
     if (!actx) {
@@ -96,7 +138,6 @@
     if (!soundOn) return;
     const ac = audio();
     if (!ac) return;
-    // Noise burst = splash
     const dur = 0.35;
     const buffer = ac.createBuffer(1, ac.sampleRate * dur, ac.sampleRate);
     const data = buffer.getChannelData(0);
@@ -115,8 +156,26 @@
     filter.frequency.exponentialRampToValueAtTime(300, ac.currentTime + dur);
     src.connect(filter).connect(gain).connect(ac.destination);
     src.start();
-    // little happy blip on top
     tone(700, 0.12, "sine", 0.1, 1000);
+  }
+
+  function playGoldenChime() {
+    [0, 0.09, 0.18].forEach((d, i) =>
+      setTimeout(
+        () => tone(660 + i * 220, 0.22, "triangle", 0.17, (660 + i * 220) * 1.4),
+        d * 1000
+      )
+    );
+  }
+
+  function playVoice(char, excited) {
+    if (!soundOn) return;
+    const base = char.voiceBase;
+    tone(base, 0.09, "sine", 0.1, base * 0.75);
+    setTimeout(
+      () => tone(base * (excited ? 1.3 : 1.1), 0.11, "sine", 0.09, base * (excited ? 1.5 : 1.1) * 0.8),
+      70
+    );
   }
 
   function playCheer() {
@@ -125,7 +184,42 @@
     );
   }
 
-  // ---- Clouds ----------------------------------------------------------
+  // ---- Main-menu jingle ---------------------------------------------------
+  const MENU_MELODY = [
+    { f: 523.25, d: 0.22 }, { f: 587.33, d: 0.22 }, { f: 659.25, d: 0.22 }, { f: 783.99, d: 0.32 },
+    { f: 659.25, d: 0.22 }, { f: 587.33, d: 0.22 }, { f: 523.25, d: 0.42 }, { f: 0, d: 0.3 },
+  ];
+  let menuTimer = null;
+  let menuStep = 0;
+  function menuTick() {
+    if ((state !== "start" && state !== "over") || !soundOn) {
+      menuTimer = null;
+      return;
+    }
+    const note = MENU_MELODY[menuStep % MENU_MELODY.length];
+    if (note.f > 0) tone(note.f, note.d * 0.9, "triangle", 0.09);
+    menuStep++;
+    menuTimer = setTimeout(menuTick, note.d * 1000);
+  }
+  function startMenuMusic() {
+    if (menuTimer) return;
+    menuStep = 0;
+    menuTick();
+  }
+  function stopMenuMusic() {
+    if (menuTimer) {
+      clearTimeout(menuTimer);
+      menuTimer = null;
+    }
+  }
+  function unlockAudioOnce() {
+    audio();
+    if ((state === "start" || state === "over") && soundOn) startMenuMusic();
+  }
+  document.addEventListener("pointerdown", unlockAudioOnce, { once: true });
+  document.addEventListener("keydown", unlockAudioOnce, { once: true });
+
+  // ---- Clouds ------------------------------------------------------------
   function initClouds() {
     clouds = [];
     for (let i = 0; i < 4; i++) {
@@ -139,23 +233,25 @@
   }
   initClouds();
 
-  // ---- Puddles ---------------------------------------------------------
+  // ---- Puddles -------------------------------------------------------------
   function spawnPuddle() {
     if (puddles.length >= MAX_PUDDLES) return;
     const rx = 42 + Math.random() * 26;
     const margin = rx + 30;
     const x = margin + Math.random() * (W - margin * 2);
-    // keep off-screen from existing puddles a bit
     for (const p of puddles) {
       if (Math.abs(p.x - x) < 90) return;
     }
     const y = GROUND_Y + 30 + Math.random() * (H - GROUND_Y - 70);
+    const canBeGolden = !puddles.some((p) => p.golden);
+    const golden = canBeGolden && Math.random() < GOLDEN_CHANCE;
     puddles.push({
       x, y, rx,
       ry: rx * 0.42,
-      life: PUDDLE_LIFETIME,
+      life: golden ? PUDDLE_LIFETIME_GOLDEN : PUDDLE_LIFETIME,
       born: 0,
       wobble: Math.random() * Math.PI * 2,
+      golden,
     });
   }
 
@@ -164,7 +260,7 @@
     return SPAWN_EVERY_START - (SPAWN_EVERY_START - SPAWN_EVERY_MIN) * t;
   }
 
-  // ---- Splash particles ------------------------------------------------
+  // ---- Splash particles & score popups --------------------------------------
   function makeSplash(x, y) {
     const n = 14;
     for (let i = 0; i < n; i++) {
@@ -182,6 +278,10 @@
     }
   }
 
+  function makePopup(x, y, text, color) {
+    popups.push({ x, y, text, color, age: 0, life: 1.1 });
+  }
+
   // ---- Input -----------------------------------------------------------
   function pointerPos(e) {
     const rect = canvas.getBoundingClientRect();
@@ -194,7 +294,6 @@
     if (state !== "playing") return;
     e.preventDefault();
     const { x, y } = pointerPos(e);
-    // find closest puddle under the tap
     let hit = null, hitDist = Infinity;
     for (const p of puddles) {
       const dx = (x - p.x) / (p.rx + 18);
@@ -203,13 +302,13 @@
       if (d <= 1 && d < hitDist) { hit = p; hitDist = d; }
     }
     if (hit) {
-      peppa.targetX = hit.x;
-      peppa.facing = hit.x >= peppa.x ? 1 : -1;
-      hit.pending = true; // will splash when Peppa lands
+      hero.targetX = hit.x;
+      hero.facing = hit.x >= hero.x ? 1 : -1;
+      hit.pending = true;
       hit.life = Math.max(hit.life, 0.6);
-      if (!peppa.jumping) {
-        peppa.jumping = true;
-        peppa.vy = -560;
+      if (!hero.jumping) {
+        hero.jumping = true;
+        hero.vy = -560;
         playJump();
       }
     }
@@ -218,16 +317,50 @@
   canvas.addEventListener("mousedown", handleTap);
   canvas.addEventListener("touchstart", handleTap, { passive: false });
 
-  // ---- Sound toggle ----------------------------------------------------
+  // ---- Sound toggle ------------------------------------------------------
   soundToggle.addEventListener("click", () => {
     soundOn = !soundOn;
     soundToggle.textContent = soundOn ? "🔊" : "🔇";
     if (soundOn) {
       if (state === "playing") theme.play().catch(() => {});
+      else startMenuMusic();
     } else {
       theme.pause();
+      stopMenuMusic();
     }
   });
+
+  // ---- Character select --------------------------------------------------
+  function buildCharacterSelect() {
+    CHARACTERS.forEach((char) => {
+      const btn = document.createElement("button");
+      btn.className = "char-btn" + (char.id === selectedCharId ? " selected" : "");
+      btn.type = "button";
+      btn.dataset.char = char.id;
+
+      const iconCanvas = document.createElement("canvas");
+      iconCanvas.width = 48;
+      iconCanvas.height = 48;
+      const ig = iconCanvas.getContext("2d");
+      drawCritter(ig, 24, 36, 0.5, char, {
+        facing: 1, squashX: 1, squashY: 1, bounceY: 0, happy: 0, goldenActive: false, sparklePhase: 0,
+      });
+
+      const label = document.createElement("span");
+      label.textContent = char.name;
+
+      btn.appendChild(iconCanvas);
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        selectedCharId = char.id;
+        localStorage.setItem("peppa_char", char.id);
+        charSelectEl.querySelectorAll(".char-btn").forEach((b) =>
+          b.classList.toggle("selected", b.dataset.char === char.id)
+        );
+      });
+      charSelectEl.appendChild(btn);
+    });
+  }
 
   // ---- Game flow -------------------------------------------------------
   function startGame() {
@@ -236,17 +369,23 @@
     timeLeft = GAME_SECONDS;
     puddles = [];
     splashes = [];
+    popups = [];
     spawnTimer = 0;
-    peppa.x = peppa.targetX = W / 2;
-    peppa.y = GROUND_Y;
-    peppa.vy = 0;
-    peppa.jumping = false;
-    peppa.happy = 0;
+    hero.x = hero.targetX = W / 2;
+    hero.y = GROUND_Y;
+    hero.vy = 0;
+    hero.jumping = false;
+    hero.happy = 0;
+    hero.goldenActive = false;
+    hero.goldenTimer = 0;
+    hero.sparklePhase = 0;
     scoreEl.textContent = 0;
     timeEl.textContent = GAME_SECONDS;
+    goldenBadge.classList.add("hidden");
     startScreen.classList.add("hidden");
     overScreen.classList.add("hidden");
     hud.classList.remove("hidden");
+    stopMenuMusic();
     audio(); // unlock audio on user gesture
     if (soundOn) {
       theme.currentTime = 0;
@@ -261,6 +400,7 @@
     theme.pause();
     hud.classList.add("hidden");
     finalScoreEl.textContent = score;
+    finalEmojiEl.textContent = currentChar().emoji;
     const isBest = score > best;
     if (isBest) {
       best = score;
@@ -271,22 +411,24 @@
       bestMsgEl.textContent = "🏆 Best: " + best;
     }
     overScreen.classList.remove("hidden");
-    if (soundOn) playCheer();
+    if (soundOn) {
+      playCheer();
+      startMenuMusic();
+    }
   }
 
   startBtn.addEventListener("click", startGame);
   againBtn.addEventListener("click", startGame);
+  buildCharacterSelect();
 
   // ---- Update ----------------------------------------------------------
   function update(dt) {
-    // clouds always drift
     for (const c of clouds) {
       c.x += c.v * dt;
       if (c.x - 60 * c.s > W) c.x = -60 * c.s;
     }
 
     if (state === "playing") {
-      // timer
       timeLeft -= dt;
       if (timeLeft <= 0) {
         timeLeft = 0;
@@ -296,14 +438,12 @@
         timeEl.textContent = Math.ceil(timeLeft);
       }
 
-      // spawn puddles
       spawnTimer -= dt;
       if (spawnTimer <= 0) {
         spawnPuddle();
         spawnTimer = spawnInterval();
       }
 
-      // puddles age
       for (const p of puddles) {
         p.born += dt;
         p.wobble += dt * 3;
@@ -311,44 +451,70 @@
       }
       puddles = puddles.filter((p) => p.life > 0);
 
-      // Peppa horizontal move toward target
-      const dx = peppa.targetX - peppa.x;
-      peppa.x += dx * Math.min(1, dt * 9);
+      const dx = hero.targetX - hero.x;
+      hero.x += dx * Math.min(1, dt * 9);
 
-      // Peppa jump physics
-      if (peppa.jumping) {
-        peppa.vy += 1500 * dt; // gravity
-        peppa.y += peppa.vy * dt;
-        if (peppa.y >= GROUND_Y) {
-          peppa.y = GROUND_Y;
-          peppa.jumping = false;
-          peppa.vy = 0;
-          peppa.squash = 1;
-          // land: splash any pending puddle near Peppa
+      if (hero.jumping) {
+        hero.vy += 1500 * dt; // gravity
+        hero.y += hero.vy * dt;
+        if (hero.y >= GROUND_Y) {
+          hero.y = GROUND_Y;
+          hero.jumping = false;
+          hero.vy = 0;
+          hero.squash = 1;
+
           let splashed = false;
+          let goldenHit = false;
+          let gained = 0;
           for (const p of puddles) {
-            if (p.pending && Math.abs(p.x - peppa.x) < p.rx + 30) {
+            if (p.pending && Math.abs(p.x - hero.x) < p.rx + 30) {
               makeSplash(p.x, p.y);
-              score += 1;
+              if (p.golden) {
+                goldenHit = true;
+                gained += 5;
+                hero.goldenActive = true;
+                hero.goldenTimer = GOLDEN_BOOTS_SECONDS;
+              } else {
+                gained += hero.goldenActive ? 2 : 1;
+              }
               splashed = true;
-              p.life = 0; // consume puddle
+              p.life = 0;
             }
           }
           if (splashed) {
+            score += gained;
             scoreEl.textContent = score;
-            peppa.happy = 0.5;
-            playSplash();
+            hero.happy = 0.5;
+            const char = currentChar();
+            if (goldenHit) {
+              makePopup(hero.x, hero.y - 60, "+5 GOLDEN BOOTS!", "#a3720a");
+              playGoldenChime();
+              playVoice(char, true);
+            } else {
+              makePopup(hero.x, hero.y - 60, "+" + gained, hero.goldenActive ? "#a3720a" : "#2f6fb0");
+              playSplash();
+              playVoice(char, false);
+            }
           }
           puddles = puddles.filter((p) => p.life > 0);
         }
       }
+
+      if (hero.goldenActive) {
+        hero.goldenTimer -= dt;
+        hero.sparklePhase += dt * 4;
+        if (hero.goldenTimer <= 0) {
+          hero.goldenTimer = 0;
+          hero.goldenActive = false;
+        }
+      }
+      goldenBadge.classList.toggle("hidden", !hero.goldenActive);
+      if (hero.goldenActive) goldenTimeEl.textContent = Math.ceil(hero.goldenTimer);
     }
 
-    // squash/happy decay
-    if (peppa.squash > 0) peppa.squash = Math.max(0, peppa.squash - dt * 4);
-    if (peppa.happy > 0) peppa.happy = Math.max(0, peppa.happy - dt);
+    if (hero.squash > 0) hero.squash = Math.max(0, hero.squash - dt * 4);
+    if (hero.happy > 0) hero.happy = Math.max(0, hero.happy - dt);
 
-    // splash particles
     for (const s of splashes) {
       s.age += dt;
       s.vy += 900 * dt;
@@ -356,27 +522,26 @@
       s.y += s.vy * dt;
     }
     splashes = splashes.filter((s) => s.age < s.life);
+
+    for (const p of popups) p.age += dt;
+    popups = popups.filter((p) => p.age < p.life);
   }
 
   // ---- Drawing ---------------------------------------------------------
   function drawBackground() {
-    // sky
     const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
     sky.addColorStop(0, "#8fd3ff");
     sky.addColorStop(1, "#d6f0ff");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, GROUND_Y);
 
-    // sun
     ctx.fillStyle = "#ffe36b";
     ctx.beginPath();
     ctx.arc(W - 90, 90, 46, 0, Math.PI * 2);
     ctx.fill();
 
-    // clouds
     for (const c of clouds) drawCloud(c.x, c.y, c.s);
 
-    // ground (grass) — signature Peppa rolling hill
     ctx.fillStyle = "#8ccf3f";
     ctx.beginPath();
     ctx.moveTo(0, GROUND_Y);
@@ -400,6 +565,22 @@
     ctx.fill();
   }
 
+  function drawStar(g, cx, cy, r, phase) {
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(phase);
+    g.fillStyle = "#fff8d8";
+    g.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI / 2) * i;
+      g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      g.lineTo(Math.cos(a + Math.PI / 4) * r * 0.35, Math.sin(a + Math.PI / 4) * r * 0.35);
+    }
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+
   function drawPuddle(p) {
     const fade = p.pending ? 1 : Math.min(1, p.life / 0.8);
     const grow = Math.min(1, p.born / 0.3);
@@ -408,24 +589,46 @@
     ctx.save();
     ctx.globalAlpha = fade;
     ctx.translate(p.x, p.y);
-    // mud ring
-    ctx.fillStyle = "#6b4a2b";
+
+    if (p.golden) {
+      const halo = ctx.createRadialGradient(0, 0, p.rx * 0.2, 0, 0, p.rx * 1.6);
+      halo.addColorStop(0, "rgba(255,224,130,0.55)");
+      halo.addColorStop(1, "rgba(255,224,130,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.rx * 1.6, p.ry * 1.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = p.golden ? "#a9781c" : "#6b4a2b";
     ctx.beginPath();
     ctx.ellipse(0, 0, r((p.rx + 6) * grow), r((p.ry + 5) * grow + wob), 0, 0, Math.PI * 2);
     ctx.fill();
-    // water
+
     const g = ctx.createLinearGradient(0, -p.ry, 0, p.ry);
-    g.addColorStop(0, "#9c6b3a");
-    g.addColorStop(1, "#5f3f22");
+    if (p.golden) {
+      g.addColorStop(0, "#ffe9a8");
+      g.addColorStop(1, "#d9a02a");
+    } else {
+      g.addColorStop(0, "#9c6b3a");
+      g.addColorStop(1, "#5f3f22");
+    }
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.ellipse(0, 0, r(p.rx * grow), r(p.ry * grow + wob), 0, 0, Math.PI * 2);
     ctx.fill();
-    // shine
+
     ctx.fillStyle = "rgba(255,255,255,0.28)";
     ctx.beginPath();
     ctx.ellipse(-p.rx * 0.3, -p.ry * 0.3, p.rx * 0.3, p.ry * 0.22, -0.4, 0, Math.PI * 2);
     ctx.fill();
+
+    if (p.golden) {
+      drawStar(ctx, -p.rx * 0.35, -p.ry * 1.4, 5, p.wobble);
+      drawStar(ctx, p.rx * 0.4, -p.ry * 1.7, 4, -p.wobble * 1.3);
+      drawStar(ctx, 0, -p.ry * 2.1, 3.4, p.wobble * 0.8);
+    }
+
     ctx.restore();
   }
 
@@ -437,154 +640,243 @@
     ctx.fill();
   }
 
-  // ---- Draw Peppa ------------------------------------------------------
-  function drawPeppa() {
-    const bounce = peppa.happy > 0 ? Math.sin(peppa.happy * 30) * 4 : 0;
-    const squashY = 1 - peppa.squash * 0.18;
-    const squashX = 1 + peppa.squash * 0.18;
-
+  function drawPopup(p) {
+    const t = p.age / p.life;
     ctx.save();
-    ctx.translate(peppa.x, peppa.y + bounce);
-    ctx.scale(peppa.facing * squashX, squashY);
-    const scale = 1.15;
-    ctx.scale(scale, scale);
-
-    // shadow
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, peppa.x, peppa.y + 6);
-    ctx.fillStyle = "rgba(0,0,0,0.15)";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 34, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = Math.max(0, 1 - t);
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.lineWidth = 3;
+    ctx.font = "bold 20px 'Comic Sans MS', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.strokeText(p.text, p.x, p.y - t * 40);
+    ctx.fillText(p.text, p.x, p.y - t * 40);
     ctx.restore();
+  }
 
-    const PINK = "#f6a6c9";
-    const PINK_LINE = "#e06aa0";
-    const RED = "#e2231a";
+  // ---- Draw a character (Peppa or a friend) -----------------------------
+  function drawEars(g, char, LINE, SKIN) {
+    g.fillStyle = SKIN;
+    g.strokeStyle = LINE;
+    g.lineWidth = 2.5;
+    switch (char.earStyle) {
+      case "floppy":
+        g.beginPath();
+        g.moveTo(-14, -46);
+        g.quadraticCurveTo(-26, -38, -22, -20);
+        g.quadraticCurveTo(-14, -24, -10, -42);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        break;
+      case "wool":
+        [[-10, -58], [2, -62], [-18, -52]].forEach(([ex, ey]) => {
+          g.beginPath();
+          g.arc(ex, ey, 9, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+        });
+        break;
+      case "mane":
+        g.beginPath();
+        g.moveTo(-8, -50);
+        g.quadraticCurveTo(-8, -60, 0, -56);
+        g.quadraticCurveTo(-2, -50, -8, -50);
+        g.fill();
+        g.stroke();
+        break;
+      case "pig":
+      default:
+        g.beginPath();
+        g.moveTo(-6, -50);
+        g.quadraticCurveTo(-4, -62, 4, -58);
+        g.quadraticCurveTo(2, -50, -6, -50);
+        g.fill();
+        g.stroke();
+        g.beginPath();
+        g.moveTo(-16, -49);
+        g.quadraticCurveTo(-16, -61, -8, -58);
+        g.quadraticCurveTo(-10, -50, -16, -49);
+        g.fill();
+        g.stroke();
+    }
+  }
+
+  function drawCritter(g, x, y, baseScale, char, anim) {
+    const {
+      facing = 1, squashX = 1, squashY = 1, bounceY = 0,
+      happy = 0, goldenActive = false, sparklePhase = 0,
+    } = anim;
+
+    g.save();
+    g.translate(x, y + bounceY);
+    g.scale(facing * squashX, squashY);
+    const scale = 1.15 * baseScale * (char.scale || 1);
+    g.scale(scale, scale);
+
+    g.save();
+    g.setTransform(1, 0, 0, 1, x, y + 6);
+    g.fillStyle = "rgba(0,0,0,0.15)";
+    g.beginPath();
+    g.ellipse(0, 0, 34 * baseScale, 8 * baseScale, 0, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+
+    const SKIN = char.skin, LINE = char.line, CHEEK = char.cheek;
+    const OUTFIT = char.outfit, OUTFIT_LINE = char.outfitLine;
+    const SNOUT = char.snout || shade(char.skin, -0.08);
 
     // legs
-    ctx.strokeStyle = PINK;
-    ctx.lineWidth = 7;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(-8, 6); ctx.lineTo(-8, 24);
-    ctx.moveTo(8, 6); ctx.lineTo(8, 24);
-    ctx.stroke();
-    // shoes
-    ctx.fillStyle = "#2b2b2b";
-    ctx.beginPath();
-    ctx.ellipse(-11, 25, 8, 4, 0, 0, Math.PI * 2);
-    ctx.ellipse(11, 25, 8, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
+    g.strokeStyle = SKIN;
+    g.lineWidth = 7;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(-8, 6); g.lineTo(-8, 24);
+    g.moveTo(8, 6); g.lineTo(8, 24);
+    g.stroke();
 
-    // dress (red)
-    ctx.fillStyle = RED;
-    ctx.beginPath();
-    ctx.moveTo(-4, -12);
-    ctx.lineTo(4, -12);
-    ctx.lineTo(20, 12);
-    ctx.lineTo(-20, 12);
-    ctx.closePath();
-    ctx.fill();
+    // shoes — golden and sparkly once golden boots are won
+    if (goldenActive) {
+      const shine = 0.6 + 0.4 * Math.sin(sparklePhase * 6);
+      const gGrad = g.createLinearGradient(-19, 20, 19, 30);
+      gGrad.addColorStop(0, "#fff3b0");
+      gGrad.addColorStop(0.5, "#ffd24d");
+      gGrad.addColorStop(1, "#c98f0e");
+      g.fillStyle = gGrad;
+      g.beginPath();
+      g.ellipse(-11, 25, 9, 4.6, 0, 0, Math.PI * 2);
+      g.ellipse(11, 25, 9, 4.6, 0, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = shine;
+      drawStar(g, -11, 18, 3.2, sparklePhase);
+      drawStar(g, 11, 18, 3.2, -sparklePhase);
+      g.globalAlpha = 1;
+    } else {
+      g.fillStyle = "#2b2b2b";
+      g.beginPath();
+      g.ellipse(-11, 25, 8, 4, 0, 0, Math.PI * 2);
+      g.ellipse(11, 25, 8, 4, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // outfit
+    g.fillStyle = OUTFIT;
+    g.beginPath();
+    g.moveTo(-4, -12);
+    g.lineTo(4, -12);
+    g.lineTo(20, 12);
+    g.lineTo(-20, 12);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = OUTFIT_LINE;
+    g.lineWidth = 1.5;
+    g.stroke();
 
     // arms
-    ctx.strokeStyle = PINK;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-14, -6); ctx.lineTo(-26, 2);
-    ctx.moveTo(14, -6); ctx.lineTo(26, 2);
-    ctx.stroke();
+    g.strokeStyle = SKIN;
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(-14, -6); g.lineTo(-26, 2);
+    g.moveTo(14, -6); g.lineTo(26, 2);
+    g.stroke();
 
-    // head (Peppa's iconic side-profile "hairdryer" shape)
-    ctx.fillStyle = PINK;
-    ctx.strokeStyle = PINK_LINE;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    // big round cheek + extended snout to the right
-    ctx.moveTo(-2, -50);
-    ctx.bezierCurveTo(-34, -50, -40, -18, -20, -12);
-    ctx.bezierCurveTo(-6, -8, 10, -10, 22, -18);
-    // snout bump
-    ctx.bezierCurveTo(30, -22, 40, -26, 44, -34);
-    ctx.bezierCurveTo(48, -40, 44, -50, 34, -50);
-    ctx.bezierCurveTo(30, -50, 26, -46, 22, -44);
-    ctx.bezierCurveTo(14, -54, 4, -54, -2, -50);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    // pony mane (drawn behind the head)
+    if (char.earStyle === "mane") {
+      g.fillStyle = char.maneColor || LINE;
+      g.beginPath();
+      g.moveTo(-4, -54); g.lineTo(2, -66); g.lineTo(8, -52);
+      g.lineTo(14, -64); g.lineTo(18, -50);
+      g.closePath();
+      g.fill();
+    }
 
-    // ears
-    ctx.fillStyle = PINK;
-    ctx.beginPath();
-    ctx.moveTo(-6, -50);
-    ctx.quadraticCurveTo(-4, -62, 4, -58);
-    ctx.quadraticCurveTo(2, -50, -6, -50);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-16, -49);
-    ctx.quadraticCurveTo(-16, -61, -8, -58);
-    ctx.quadraticCurveTo(-10, -50, -16, -49);
-    ctx.fill();
-    ctx.stroke();
+    // head — the classic Peppa-verse round cheek + snout profile
+    g.fillStyle = SKIN;
+    g.strokeStyle = LINE;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(-2, -50);
+    g.bezierCurveTo(-34, -50, -40, -18, -20, -12);
+    g.bezierCurveTo(-6, -8, 10, -10, 22, -18);
+    g.bezierCurveTo(30, -22, 40, -26, 44, -34);
+    g.bezierCurveTo(48, -40, 44, -50, 34, -50);
+    g.bezierCurveTo(30, -50, 26, -46, 22, -44);
+    g.bezierCurveTo(14, -54, 4, -54, -2, -50);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    drawEars(g, char, LINE, SKIN);
 
     // snout
-    ctx.fillStyle = "#ef94bd";
-    ctx.beginPath();
-    ctx.ellipse(38, -34, 8, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = PINK_LINE;
-    ctx.beginPath();
-    ctx.ellipse(36, -34, 1.6, 2.4, 0, 0, Math.PI * 2);
-    ctx.ellipse(41, -34, 1.6, 2.4, 0, 0, Math.PI * 2);
-    ctx.fill();
+    g.fillStyle = SNOUT;
+    g.beginPath();
+    g.ellipse(38, -34, 8, 7, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = LINE;
+    g.beginPath();
+    g.ellipse(36, -34, 1.6, 2.4, 0, 0, Math.PI * 2);
+    g.ellipse(41, -34, 1.6, 2.4, 0, 0, Math.PI * 2);
+    g.fill();
 
     // eyes
-    const blink = peppa.happy > 0;
-    ctx.fillStyle = "#fff";
-    ctx.strokeStyle = PINK_LINE;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(8, -40, 6, 0, Math.PI * 2);
-    ctx.arc(22, -40, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#1c1c1c";
+    const blink = happy > 0;
+    g.fillStyle = "#fff";
+    g.strokeStyle = LINE;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.arc(8, -40, 6, 0, Math.PI * 2);
+    g.arc(22, -40, 6, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#1c1c1c";
     if (blink) {
-      ctx.fillRect(6, -41, 5, 1.6);
-      ctx.fillRect(20, -41, 5, 1.6);
+      g.fillRect(6, -41, 5, 1.6);
+      g.fillRect(20, -41, 5, 1.6);
     } else {
-      ctx.beginPath();
-      ctx.arc(9, -40, 2.4, 0, Math.PI * 2);
-      ctx.arc(23, -40, 2.4, 0, Math.PI * 2);
-      ctx.fill();
+      g.beginPath();
+      g.arc(9, -40, 2.4, 0, Math.PI * 2);
+      g.arc(23, -40, 2.4, 0, Math.PI * 2);
+      g.fill();
     }
 
     // rosy cheek
-    ctx.fillStyle = "#f26fae";
-    ctx.beginPath();
-    ctx.arc(-6, -28, 6, 0, Math.PI * 2);
-    ctx.fill();
+    g.fillStyle = CHEEK;
+    g.beginPath();
+    g.arc(-6, -28, 6, 0, Math.PI * 2);
+    g.fill();
 
     // smile
-    ctx.strokeStyle = PINK_LINE;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(20, -24, 8, 0.15 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
+    g.strokeStyle = LINE;
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.arc(20, -24, 8, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
 
-    ctx.restore();
+    g.restore();
   }
 
   // ---- Render ----------------------------------------------------------
   function render() {
     ctx.clearRect(0, 0, W, H);
     drawBackground();
-    // puddles sorted by y so closer ones overlap correctly
     puddles.slice().sort((a, b) => a.y - b.y).forEach(drawPuddle);
-    drawPeppa();
+
+    const bounce = hero.happy > 0 ? Math.sin(hero.happy * 30) * 4 : 0;
+    const squashY = 1 - hero.squash * 0.18;
+    const squashX = 1 + hero.squash * 0.18;
+    drawCritter(ctx, hero.x, hero.y, 1, currentChar(), {
+      facing: hero.facing,
+      squashX, squashY,
+      bounceY: bounce,
+      happy: hero.happy,
+      goldenActive: hero.goldenActive,
+      sparklePhase: hero.sparklePhase,
+    });
+
     splashes.forEach(drawSplash);
+    popups.forEach(drawPopup);
   }
 
   // ---- Loop ------------------------------------------------------------
