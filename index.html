@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Peppa Pig — Muddy Puddles!</title>
+  <title>Peppa Pig — Golden Boots Splash!</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -15,6 +15,7 @@
       <div class="hud-item">⭐ <span id="score">0</span></div>
       <div class="hud-item">⏱️ <span id="time">60</span></div>
       <div class="hud-item">🏆 <span id="best">0</span></div>
+      <div class="hud-item hidden" id="golden-badge">👢✨ <span id="golden-time">0</span>s</div>
     </div>
 
     <!-- Sound toggle -->
@@ -22,16 +23,22 @@
 
     <!-- Start screen -->
     <div id="start-screen" class="overlay">
-      <h1>Muddy Puddles!</h1>
-      <p class="tagline">Help Peppa jump in every muddy puddle!</p>
-      <p class="how">Tap or click a puddle to make Peppa splash.<br />The more splashes, the higher your score!</p>
+      <h1>Golden Boots Splash!</h1>
+      <p class="tagline">Help Peppa &amp; her friends find the golden wellington boots!</p>
+      <p class="how">Tap or click a puddle to jump in and splash.<br />
+        Land in a <strong>golden puddle</strong> to win golden boots — they double your
+        splash score for a few seconds!</p>
+
+      <p class="pick-label">Choose your character:</p>
+      <div id="character-select"></div>
+
       <button id="start-btn" class="big-btn">▶ Play</button>
     </div>
 
     <!-- Game over screen -->
     <div id="over-screen" class="overlay hidden">
       <h1>Time's Up!</h1>
-      <p class="final">You made <span id="final-score">0</span> splashes! 🐷</p>
+      <p class="final">You made <span id="final-score">0</span> splashes! <span id="final-emoji">🐷</span></p>
       <p id="best-msg" class="how"></p>
       <button id="again-btn" class="big-btn">↻ Play Again</button>
     </div>
